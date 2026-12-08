@@ -27,6 +27,7 @@
     "format:check": "prettier --check src tools tests docs *.json *.ts *.md *.yaml"
   },
   "dependencies": {
+    "ldapts": "9.3.6",
     "openid-client": "6.8.8",
     "react": "19.2.8",
     "react-dom": "19.2.8"

@@ -41,6 +41,46 @@ export async function api<T>(
   }
   return result as T;
 }
+export async function uploadSlides<T>(
+  presentationId: string,
+  revision: number,
+  file: File,
+  replaceSlideId?: string,
+): Promise<T> {
+  return uploadFile<T>(`/presentations/${presentationId}/slides`, file, {
+    "X-Revision": String(revision),
+    ...(replaceSlideId ? { "X-Replace-Slide-Id": replaceSlideId } : {}),
+  });
+}
+
+export async function uploadFile<T>(
+  path: string,
+  file: File,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent(file.name),
+        ...headers,
+      },
+      body: file,
+    });
+  } catch {
+    throw new ApiError("The connection was interrupted.", 0);
+  }
+  if (!response.ok) {
+    if (response.status === 401)
+      window.dispatchEvent(new Event("session-expired"));
+    const result = await response.json().catch(() => null);
+    throw new ApiError(result?.error || "File upload failed.", response.status);
+  }
+  return (await response.json()) as T;
+}
 export function useDebouncedValue<T>(value: T, delay = 200) {
   const [settled, setSettled] = useState(value);
   useEffect(() => {

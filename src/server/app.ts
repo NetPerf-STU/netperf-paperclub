@@ -1,5 +1,26 @@
 import type { Store } from "./db.ts";
 import type { Config } from "./config.ts";
+import {
+  listPresentations,
+  getPresentation,
+  createPresentation,
+  updatePresentation,
+  trashPresentation,
+  listResearchThreads,
+  getResearchThread,
+  createResearchThread,
+  updateResearchThread,
+  addResearchUpdate,
+  trashResearchThread,
+  changeResearchUpdate,
+  uploadSlides,
+  downloadSlides,
+  changeSlides,
+  trashSlides,
+  restoreSlideVersion,
+  isSlideUpload,
+  readBoundedBody,
+} from "./presentations.ts";
 import { communityFeed } from "./community.ts";
 import {
   currentUser,
@@ -7,8 +28,15 @@ import {
   login,
   logout,
   changePassword,
+  updateProfile,
   authLimit,
 } from "./auth.ts";
+import {
+  ldapLogin,
+  linkLdap,
+  linkedToCurrentDirectory,
+} from "./ldapAccount.ts";
+import { authenticateLdap } from "./ldap.ts";
 import { oidcService } from "./oidc.ts";
 import { searchPapers, getPaper, ratePaper, listPapers } from "./papers.ts";
 import { proposals, proposalPage, createProposal, vote } from "./topics.ts";
@@ -57,12 +85,14 @@ export function createApp(
   db: Store,
   config: Config,
   external = oidcService(db, config),
+  directory = authenticateLdap,
 ) {
   return async (request: Request, ip = "local"): Promise<Response> => {
     try {
       const url = new URL(request.url),
         path = url.pathname.split("/").filter(Boolean);
       const method = request.method;
+      const uploading = isSlideUpload(url.pathname, method);
       let body: Record<string, unknown> = {};
       if (!["GET", "HEAD"].includes(method)) {
         check(
@@ -77,52 +107,74 @@ export function createApp(
           403,
           "Cross-site requests are not allowed.",
         );
-        check(
-          request.headers.get("Content-Type")?.split(";")[0] ===
-            "application/json",
-          415,
-          "Send JSON.",
-        );
-        const raw = await request.text();
-        check(
-          Buffer.byteLength(raw) <= 2 * 1024 * 1024,
-          413,
-          "Request is too large.",
-        );
-        try {
-          body = JSON.parse(raw);
-        } catch {
-          throw new HttpError(400, "Invalid JSON.");
+        if (!uploading) {
+          check(
+            request.headers.get("Content-Type")?.split(";")[0] ===
+              "application/json",
+            415,
+            "Send JSON.",
+          );
+          const raw = (
+            await readBoundedBody(
+              request,
+              ["/api/auth/ldap", "/api/account/link-ldap"].includes(
+                url.pathname,
+              )
+                ? 8192
+                : 2 * 1024 * 1024,
+            )
+          ).toString("utf8");
+          try {
+            body = JSON.parse(raw);
+          } catch {
+            throw new HttpError(400, "Invalid JSON.");
+          }
+          check(
+            body && typeof body === "object" && !Array.isArray(body),
+            400,
+            "Send a JSON object.",
+          );
         }
-        check(
-          body && typeof body === "object" && !Array.isArray(body),
-          400,
-          "Send a JSON object.",
-        );
       }
-      if (url.pathname === "/api/auth" && method === "GET")
+      if (url.pathname === "/api/auth" && method === "GET") {
+        const user = currentUser(db, config, request);
         return json({
-          user: currentUser(db, config, request),
+          user,
+          ldap: !!config.ldap,
+          ldapLinked: !!user && linkedToCurrentDirectory(db, config, user.id),
+          hasLocalPassword:
+            !!user &&
+            !!db.get(
+              "SELECT 1 FROM local_credentials WHERE user_id=?",
+              user.id,
+            ),
           localAuth: config.localAuth,
           registration: config.registration,
           oidc: config.oidc ? { label: config.oidc.label } : null,
           hasUsers: !!db.get("SELECT 1 FROM users"),
         });
+      }
       if (path[1] === "auth") {
         if (
-          ["login", "register", "password", "oidc"].includes(path[2]) &&
+          ["login", "register", "password", "oidc", "ldap"].includes(path[2]) &&
           method === "POST"
         )
           authLimit(
             db,
             ip,
             typeof body.username === "string"
-              ? body.username.toLowerCase()
+              ? body.username.trim().toLowerCase()
               : path[2],
           );
         if (path[2] === "register" && method === "POST") {
           const result = await register(db, config, body);
           return json({ user: result.user }, 201, {
+            "Set-Cookie": result.cookie,
+          });
+        }
+        if (url.pathname === "/api/auth/ldap" && method === "POST") {
+          const result = await ldapLogin(db, config, body, directory);
+          return json({ user: result.user }, 200, {
             "Set-Cookie": result.cookie,
           });
         }
@@ -157,6 +209,8 @@ export function createApp(
           return new Response(null, { status: 303, headers });
         }
       }
+      if (url.pathname === "/api/account/profile" && method === "PATCH")
+        return json({ user: updateProfile(db, config, request, body) });
       const user = currentUser(db, config, request);
       check(user, 401, "Sign in to continue.");
       check(
@@ -165,6 +219,113 @@ export function createApp(
         "Change your initial password before continuing.",
         "password_change_required",
       );
+      if (url.pathname === "/api/account/link-ldap" && method === "POST") {
+        authLimit(
+          db,
+          ip,
+          typeof body.username === "string"
+            ? body.username.trim().toLowerCase()
+            : "ldap",
+        );
+        return json(await linkLdap(db, config, request, body, directory));
+      }
+      if (path[1] === "presentations") {
+        if (path.length === 2 && method === "GET")
+          return json(listPresentations(db, user, url.searchParams));
+        if (path.length === 2 && method === "POST")
+          return json(createPresentation(db, user, body), 201);
+        if (path.length === 3 && method === "GET")
+          return json(getPresentation(db, user, path[2]));
+        if (path.length === 3 && method === "PATCH")
+          return json(updatePresentation(db, user, path[2], body));
+        if (path.length === 3 && method === "DELETE")
+          return json(trashPresentation(db, user, path[2], body));
+        if (path.length === 4 && path[3] === "restore" && method === "POST")
+          return json(trashPresentation(db, user, path[2], body, true));
+        if (uploading)
+          return json(
+            await uploadSlides(
+              db,
+              config,
+              user,
+              path.length === 3 ? null : path[2],
+              request,
+            ),
+            201,
+          );
+        if (path.length === 5 && path[3] === "slides" && method === "GET")
+          return await downloadSlides(db, config, path[2], path[4]);
+        if (path.length === 5 && path[3] === "slides" && method === "PATCH")
+          return json(changeSlides(db, user, path[2], path[4], body));
+        if (path.length === 5 && path[3] === "slides" && method === "DELETE")
+          return json(trashSlides(db, user, path[2], path[4], body));
+        if (
+          path.length === 6 &&
+          path[3] === "slides" &&
+          path[5] === "restore" &&
+          method === "POST"
+        )
+          return json(trashSlides(db, user, path[2], path[4], body, true));
+        if (
+          path.length === 7 &&
+          path[3] === "slides" &&
+          path[5] === "versions" &&
+          method === "GET"
+        )
+          return await downloadSlides(db, config, path[2], path[4], path[6]);
+        if (
+          path.length === 8 &&
+          path[3] === "slides" &&
+          path[5] === "versions" &&
+          path[7] === "restore" &&
+          method === "POST"
+        )
+          return json(
+            restoreSlideVersion(db, user, path[2], path[4], path[6], body),
+          );
+      }
+      if (path[1] === "research-threads") {
+        if (path.length === 2 && method === "GET")
+          return json({
+            threads: listResearchThreads(db, user, url.searchParams),
+          });
+        if (path.length === 2 && method === "POST")
+          return json(createResearchThread(db, user, body), 201);
+        if (path.length === 3 && method === "GET")
+          return json(getResearchThread(db, user, path[2]));
+        if (path.length === 3 && method === "PATCH")
+          return json(updateResearchThread(db, user, path[2], body));
+        if (path.length === 3 && method === "DELETE")
+          return json(trashResearchThread(db, user, path[2], body));
+        if (path.length === 4 && path[3] === "restore" && method === "POST")
+          return json(trashResearchThread(db, user, path[2], body, true));
+        if (path.length === 4 && path[3] === "updates" && method === "POST")
+          return json(addResearchUpdate(db, user, path[2], body), 201);
+        if (
+          path.length === 5 &&
+          path[3] === "updates" &&
+          (method === "PATCH" || method === "DELETE")
+        )
+          return json(
+            changeResearchUpdate(
+              db,
+              user,
+              path[2],
+              path[4],
+              body,
+              method === "PATCH" ? "edit" : "trash",
+            ),
+          );
+        if (
+          path.length === 6 &&
+          path[3] === "updates" &&
+          path[5] === "restore" &&
+          method === "POST"
+        )
+          return json(
+            changeResearchUpdate(db, user, path[2], path[4], body, "restore"),
+          );
+      }
       if (path[1] === "admin") {
         requireAdmin(db, user);
         if (path[2] === "users" && path.length === 3 && method === "GET")

@@ -8,7 +8,7 @@ function validReturn(route: string | null): route is string {
   return (
     !!route &&
     route.length < 6000 &&
-    /^(papers|community|folders(?:\/(?:mine|public|starred))?|(?:folder|read)\/[a-zA-Z0-9-]+)(?:\?[^#]*)?$/.test(
+    /^(papers|community|presentations|research-threads|sharing-trash|folders(?:\/(?:mine|public|starred))?|(?:folder|read|presentation|research-thread)\/[a-zA-Z0-9-]+)(?:\?[^#]*)?$/.test(
       route,
     )
   );
@@ -33,6 +33,11 @@ export function paperHref(id: string, discussion = false) {
   return `#${withReturn(`paper/${id}${discussion ? "/discussion" : ""}`, from)}`;
 }
 export function returnLabel(route: string) {
+  if (route.startsWith("sharing-trash")) return "Trash";
+  if (route.startsWith("research-thread/")) return "Back to topic";
+  if (route.startsWith("research-threads")) return "Topic follow-up";
+  if (route.startsWith("presentation/")) return "Back to presentation";
+  if (route.startsWith("presentations")) return "Presentations";
   if (route.startsWith("read/")) return "Back to reading";
   if (route.startsWith("folder/")) return "Back to folder";
   if (route.startsWith("folders/public")) return "Shared Folders";
@@ -44,6 +49,15 @@ export function returnLabel(route: string) {
 export function activeSection(route: string): string {
   const page = route.split(/[/?]/)[0];
   if (page === "paper") return activeSection(returnRoute("papers", route));
+  if (
+    [
+      "presentation",
+      "research-thread",
+      "research-threads",
+      "sharing-trash",
+    ].includes(page)
+  )
+    return "presentations";
   if (["folder", "read", "folders", "explore", "starred"].includes(page))
     return "folders";
   return page === "proposals" ? "community" : page;

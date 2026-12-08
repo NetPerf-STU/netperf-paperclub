@@ -4,21 +4,24 @@
 
 Copy `.env.example` to `.env`. Production and administration scripts read it automatically.
 
-| Variable             | Default                 | Meaning                                         |
-| -------------------- | ----------------------- | ----------------------------------------------- |
-| `HOST`               | `127.0.0.1`             | Listening interface.                            |
-| `PORT`               | `3000`                  | Listening port.                                 |
-| `APP_ORIGIN`         | `http://127.0.0.1:3000` | Exact browser origin, without a trailing slash. |
-| `DATABASE_PATH`      | `var/paperclub.sqlite`  | Persistent SQLite path.                         |
-| `CORPUS_PATH`        | `corpus`                | Canonical paper directory.                      |
-| `REGISTRATION`       | `invite`                | `invite`, `open`, or `closed`.                  |
-| `LOCAL_AUTH`         | `true`                  | Enable username/password sign-in.               |
-| `OIDC_ISSUER`        | unset                   | HTTPS OpenID Connect issuer.                    |
-| `OIDC_CLIENT_ID`     | unset                   | Registered client ID.                           |
-| `OIDC_CLIENT_SECRET` | unset                   | Client secret, if required by the provider.     |
-| `OIDC_LABEL`         | Organization sign-in    | Name of the sign-in button.                     |
+| Variable             | Default                       | Meaning                                         |
+| -------------------- | ----------------------------- | ----------------------------------------------- |
+| `HOST`               | `127.0.0.1`                   | Listening interface.                            |
+| `PORT`               | `3000`                        | Listening port.                                 |
+| `APP_ORIGIN`         | `http://127.0.0.1:3000`       | Exact browser origin, without a trailing slash. |
+| `DATABASE_PATH`      | `var/paperclub.sqlite`        | Persistent SQLite path.                         |
+| `UPLOADS_PATH`       | `uploads` beside the database | Persistent slide files, outside the web root.   |
+| `CORPUS_PATH`        | `corpus`                      | Canonical paper directory.                      |
+| `REGISTRATION`       | `invite`                      | `invite`, `open`, or `closed`.                  |
+| `LOCAL_AUTH`         | `true`                        | Enable username/password sign-in.               |
+| `OIDC_ISSUER`        | unset                         | HTTPS OpenID Connect issuer.                    |
+| `OIDC_CLIENT_ID`     | unset                         | Registered client ID.                           |
+| `OIDC_CLIENT_SECRET` | unset                         | Client secret, if required by the provider.     |
+| `OIDC_LABEL`         | Organization sign-in          | Name of the sign-in button.                     |
 
-When exposing the service to other machines, put an HTTPS reverse proxy in front and set `APP_ORIGIN` to the browser-visible HTTPS origin. The app issues Secure cookies in this mode. HTTP origins are accepted only for loopback. The service uses the configured origin and socket address; arbitrary forwarded identity or IP headers are not trusted.
+For direct directory sign-in, configure `LDAP_URL`, `LDAP_BASE_DN` and a stable `LDAP_SOURCE_ID`. Use an `ldaps://` endpoint or an `ldap://` endpoint supporting StartTLS. An internal certificate authority can be supplied through `LDAP_CA_FILE`. Existing members can link their directory identity from their profile after signing in. If an installation explicitly permits unencrypted directory binds, set `LDAP_PLAINTEXT_URL` in place of `LDAP_URL`. Members’ passwords travel in cleartext on that connection.
+
+When exposing the service to other machines, put an HTTPS reverse proxy in front and set `APP_ORIGIN` to the browser-visible HTTPS origin. The [Nginx example](../deploy/nginx.conf.example) uses a loopback upstream. Replace the example domain, certificate paths and upstream port with your site’s values. The app issues Secure cookies in this mode. HTTP origins are accepted only for loopback. The service uses the configured origin and socket address; arbitrary forwarded identity or IP headers are not trusted.
 
 ## Accounts
 
@@ -36,7 +39,7 @@ Disabling an account preserves its activity, revokes sessions and blocks local a
 
 For command-line maintenance, `npm run admin -- create-user USERNAME "Display name"` creates an ordinary member with a hidden password prompt. `npm run admin -- set-role USERNAME admin` grants administrator access; use `member` to remove it. Usernames remain stable public handles. Enable local sign-in for initial setup; in OIDC-only deployments, link the intended administrator's identity before setting `LOCAL_AUTH=false`.
 
-Reset a forgotten local password with `npm run admin -- reset-password admin` (or another username). This prompts for a temporary password, revokes existing sessions and requires a change at the next login. Users can also change their password from Account settings. Passwords need 15–128 characters; command-line maintenance also accepts stdin or `PAPERCLUB_PASSWORD`. Local credentials use salted scrypt. OIDC-only users do not need a local password.
+Reset a forgotten local password with `npm run admin -- reset-password admin` (or another username). This prompts for a temporary password, revokes existing sessions and requires a change at the next login. Users can also change their password from Account settings. Passwords need 8–128 characters; command-line maintenance also accepts stdin or `PAPERCLUB_PASSWORD`. Local credentials use salted scrypt. OIDC-only users do not need a local password.
 
 ## Running locally
 
@@ -81,9 +84,11 @@ docker compose cp /absolute/path/topics-seed.json paperclub:/tmp/topics-seed.jso
 docker compose exec paperclub npm run topics:import -- /tmp/topics-seed.json
 ```
 
-Set the compose environment and exposed port appropriately for an HTTPS proxy. Secrets belong in environment configuration, never the image or Git.
+For a host-mounted data directory, set `PAPERCLUB_DATA_DIR` to an existing absolute path writable by the container user and use `docker compose -f deploy/compose.bind.yaml up -d --build`. Set the compose environment and exposed port appropriately for an HTTPS proxy. Secrets belong in environment configuration, never the image or Git.
 
 ## Backups and upgrades
+
+Slide attachments are separate files. A complete backup must include both SQLite and `UPLOADS_PATH`; the database-only command below does not copy slides. For a matched snapshot, stop application writes, back up the database and uploads together, then restart.
 
 Create a consistent SQLite backup while the service is running:
 

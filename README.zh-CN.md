@@ -7,7 +7,8 @@
 - **All Paper**：搜索和筛选论文库。
 - **Paper Folders**：公开/私有文件夹、协作者、笔记、批量添加、排序、个人阅读进度、Fork 与 Star。
 - **Community**：评论、可修改的评分，以及须超过注册用户总数一半赞成的 Topic 修改提案。
-- **账户管理**：本地登录、可选 OpenID Connect，以及管理用户权限和邀请的 Admin 页面。网页界面统一使用英文。
+- **Presentations**：每周分享归档、论文／技术分类、标签；新建时可同时提交多份附件，已讲／计划中按分享日期自动判断；Topic follow-up 串联历次分享、进展和待解决问题。
+- **账户管理**：本地登录、LDAP 和可选的 OpenID Connect，以及管理用户权限和邀请的 Admin 页面。网页界面统一使用英文。
 
 ## 快速开始
 
@@ -24,6 +25,8 @@ npm start
 打开 [localhost:3000](http://127.0.0.1:3000)，使用 **admin** 和初始化时终端显示的随机密码登录，再按提示修改密码。重复运行 `init` 不会重置现有密码或用户数据。
 
 在 **Admin → Create invitation** 生成邀请码。管理员可搜索用户、修改显示名和角色、停用或恢复账户；自己的密码在账户页面修改。默认采用邀请注册。
+
+每周分享的录入、附件管理和主题跟进见[使用说明](docs/PRESENTATIONS.md)。管理员可参考[部署指引](docs/DEPLOYMENT.md)配置登录、HTTPS 和备份。
 
 使用 `npm start` 时需保持终端运行。后台运行、Docker 部署、升级与密码恢复请看[部署文档](docs/DEPLOYMENT.md)。
 

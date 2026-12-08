@@ -508,7 +508,7 @@ test("continuous library, multi-select filters and contextual return state", asy
   await login(page, "carol");
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }).getByRole("link"),
-  ).toHaveText(["All Paper", "Paper Folders", "Community"]);
+  ).toHaveText(["All Paper", "Paper Folders", "Presentations", "Community"]);
   const sidebar = page.getByRole("complementary", { name: "Paper filters" });
   await sidebar.getByRole("button", { name: "NSDI", exact: true }).click();
   await sidebar.getByRole("button", { name: "2024", exact: true }).click();
@@ -857,6 +857,33 @@ test("folder notes, inline ordering and reading-discussion return survive naviga
   expect((await response.json()).progress.currentPaperId).toBe(current);
 });
 
+async function submitConfirmedPassword(
+  page: Page,
+  buttonName: string,
+  authPath: string,
+) {
+  const confirm = page.getByLabel("Confirm password", { exact: true });
+  const submit = page.getByRole("button", { name: buttonName, exact: true });
+  let submissions = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === authPath
+    )
+      submissions++;
+  });
+  await expect(confirm).toHaveAttribute("required", "");
+  await confirm.fill(password + " typo");
+  await submit.click();
+  await expect(
+    page.getByText("Passwords do not match.", { exact: true }),
+  ).toBeVisible();
+  expect(submissions).toBe(0);
+  await confirm.fill(password);
+  await submit.click();
+  await expect.poll(() => submissions).toBe(1);
+}
+
 test("admin initialization, mandatory password change, user management and invitations", async ({
   page,
   browser,
@@ -869,6 +896,9 @@ test("admin initialization, mandatory password change, user management and invit
     db.close();
   }
   await page.goto("/");
+  await expect(
+    page.getByLabel("Confirm password", { exact: true }),
+  ).toHaveCount(0);
   await page.getByLabel("Username", { exact: true }).fill(credentials.username);
   await page.getByLabel("Password", { exact: true }).fill(credentials.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -880,7 +910,7 @@ test("admin initialization, mandatory password change, user management and invit
     .getByLabel("Current password", { exact: true })
     .fill(credentials.password);
   await page.getByLabel("New password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Update password" }).click();
+  await submitConfirmedPassword(page, "Update password", "/api/auth/password");
   await page.getByRole("link", { name: "Admin", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Users", exact: true }),
@@ -945,9 +975,11 @@ test("admin initialization, mandatory password change, user management and invit
   await newcomer.getByLabel("Display name", { exact: true }).fill("New Reader");
   await newcomer.getByLabel("Password", { exact: true }).fill(password);
   await newcomer.getByLabel("Invitation code", { exact: true }).fill(token);
-  await newcomer
-    .getByRole("button", { name: "Create account", exact: true })
-    .click();
+  await submitConfirmedPassword(
+    newcomer,
+    "Create account",
+    "/api/auth/register",
+  );
   await expect(
     newcomer.getByRole("heading", { name: "All Paper" }),
   ).toBeVisible();
