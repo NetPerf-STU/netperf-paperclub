@@ -8,6 +8,11 @@ import {
 import type { Store } from "./db.ts";
 import type { Config } from "./config.ts";
 import type { User, SessionUser } from "../shared/types.ts";
+import {
+  minPasswordLength,
+  maxPasswordLength,
+  passwordRequirement,
+} from "../shared/password.ts";
 import { check, text } from "./errors.ts";
 import { evaluateProposals } from "./topics.ts";
 export const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -17,8 +22,8 @@ let kdfs = 0;
 export function validPassword(p: unknown): p is string {
   return (
     typeof p === "string" &&
-    [...p].length >= 15 &&
-    [...p].length <= 128 &&
+    [...p].length >= minPasswordLength &&
+    [...p].length <= maxPasswordLength &&
     Buffer.byteLength(p) <= 512
   );
 }
@@ -40,7 +45,7 @@ async function derive(password: string, salt: Buffer) {
   }
 }
 export async function hashPassword(password: string) {
-  check(validPassword(password), 400, "Use a password of 15–128 characters.");
+  check(validPassword(password), 400, passwordRequirement);
   const salt = randomBytes(16);
   return `scrypt$${salt.toString("base64url")}$${(await derive(password, salt)).toString("base64url")}`;
 }
@@ -141,6 +146,59 @@ export function normalizeUsername(input: unknown) {
   );
   return name;
 }
+export function updateProfile(
+  db: Store,
+  config: Config,
+  request: Request,
+  input: Record<string, unknown>,
+): SessionUser {
+  const keys = Object.keys(input);
+  check(
+    keys.length > 0 &&
+      keys.every((key) => key === "username" || key === "displayName"),
+    400,
+    "Only your username and display name can be edited here.",
+  );
+  return db.transaction(() => {
+    const user = currentUser(db, config, request);
+    check(user, 401, "Sign in to continue.");
+    check(
+      !user.mustChangePassword,
+      403,
+      "Change your initial password before continuing.",
+      "password_change_required",
+    );
+    const username =
+      input.username === undefined
+        ? user.username
+        : normalizeUsername(input.username);
+    const displayName =
+      input.displayName === undefined
+        ? user.displayName
+        : text(input.displayName, "Display name", 80);
+    if (username !== user.username) {
+      check(
+        user.username !== "admin" && username !== "admin",
+        400,
+        "The admin username is reserved and cannot be changed.",
+      );
+      check(
+        !db.get("SELECT 1 FROM users WHERE username=?", username),
+        409,
+        "That username is already in use.",
+      );
+    }
+    if (username !== user.username || displayName !== user.displayName)
+      db.run(
+        "UPDATE users SET username=?, display_name=?, revision=revision+1 WHERE id=?",
+        username,
+        displayName,
+        user.id,
+      );
+    return { ...user, username, displayName };
+  });
+}
+
 export function consumeInvitation(
   db: Store,
   config: Config,
@@ -196,11 +254,7 @@ export async function register(
     400,
     "This username is reserved for initialization.",
   );
-  check(
-    validPassword(input.password),
-    400,
-    "Use a password of 15–128 characters.",
-  );
+  check(validPassword(input.password), 400, passwordRequirement);
   if (config.registration === "invite")
     check(
       typeof input.invitation === "string" &&
@@ -241,8 +295,8 @@ export async function login(
     400,
     "Enter a valid password.",
   );
-  const row = db.get<SessionUser & { password_hash: string }>(
-    "SELECT u.id,u.username,u.display_name AS displayName,u.role,u.require_password_change AS mustChangePassword,c.password_hash FROM users u JOIN local_credentials c ON c.user_id=u.id WHERE u.username=? AND u.disabled=0",
+  const row = db.get<{ id: string; password_hash: string }>(
+    "SELECT u.id,c.password_hash FROM users u JOIN local_credentials c ON c.user_id=u.id WHERE u.username=? AND u.disabled=0",
     username,
   );
   check(
@@ -251,25 +305,19 @@ export async function login(
     "Invalid username or password.",
   );
   return db.transaction(() => {
-    check(
+    // The handle, password, or account state may change while scrypt runs.
+    const current =
       row &&
-        db.get(
-          "SELECT 1 FROM local_credentials WHERE user_id=? AND password_hash=?",
-          row.id,
-          row.password_hash,
-        ),
-      401,
-      "Credentials changed. Sign in again.",
-    );
+      db.get<SessionUser>(
+        "SELECT u.id,u.username,u.display_name AS displayName,u.role,u.require_password_change AS mustChangePassword FROM users u JOIN local_credentials c ON c.user_id=u.id WHERE u.id=? AND u.username=? AND c.password_hash=? AND u.disabled=0",
+        row.id,
+        username,
+        row.password_hash,
+      );
+    check(current, 401, "Credentials changed. Sign in again.");
     return {
-      user: {
-        id: row.id,
-        username: row.username,
-        displayName: row.displayName,
-        role: row.role,
-        mustChangePassword: !!row.mustChangePassword,
-      },
-      cookie: sessionCookie(db, config, row.id),
+      user: { ...current, mustChangePassword: !!current.mustChangePassword },
+      cookie: sessionCookie(db, config, current.id),
     };
   });
 }
@@ -297,11 +345,7 @@ export async function changePassword(
     403,
     "Current password is incorrect.",
   );
-  check(
-    validPassword(input.password),
-    400,
-    "Use a password of 15–128 characters.",
-  );
+  check(validPassword(input.password), 400, passwordRequirement);
   check(
     input.password !== input.currentPassword,
     400,

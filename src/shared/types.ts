@@ -20,6 +20,78 @@ export interface SessionUser extends User {
   role: "member" | "admin";
   mustChangePassword: boolean;
 }
+export interface SlideVersion {
+  id: string;
+  name: string;
+  size: number;
+  mediaType: string;
+  createdAt: number;
+  url: string;
+  version: number;
+}
+export interface SlideAttachment extends SlideVersion {
+  deletedAt: number | null;
+  versions: SlideVersion[];
+}
+export interface Presentation {
+  fileOnly: boolean;
+  id: string;
+  title: string;
+  date: string;
+  presenter: string;
+  kind: "paper" | "technical";
+  status: "planned" | "presented";
+  tags: string[];
+  summary: string;
+  paperIds: string[];
+  referenceUrl: string;
+  threadId: string | null;
+  threadDeleted: boolean;
+  deletedAt: number | null;
+  author: User;
+  revision: number;
+  canEdit: boolean;
+  createdAt: number;
+  updatedAt: number;
+  slides: SlideAttachment[];
+  trashedSlides: SlideAttachment[];
+}
+export interface PresentationList {
+  presentations: Presentation[];
+  total: number;
+  offset: number;
+  tags: string[];
+}
+export interface ResearchThread {
+  id: string;
+  title: string;
+  description: string;
+  status: "active" | "paused" | "completed";
+  progress: string;
+  openQuestions: string;
+  author: User;
+  revision: number;
+  canEdit: boolean;
+  createdAt: number;
+  updatedAt: number;
+  presentationCount: number;
+  deletedAt: number | null;
+}
+export interface ResearchUpdate {
+  id: string;
+  author: User;
+  body: string;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+  deletedAt: number | null;
+  canEdit: boolean;
+}
+export interface ResearchThreadDetail extends ResearchThread {
+  presentations: Presentation[];
+  updates: ResearchUpdate[];
+  trashedUpdates: ResearchUpdate[];
+}
 export interface AdminUser extends User {
   role: SessionUser["role"];
   disabled: boolean;

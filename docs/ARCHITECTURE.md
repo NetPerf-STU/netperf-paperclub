@@ -22,7 +22,7 @@ Paperclub is an English-only, self-hosted multi-user web service. One Node.js pr
 
 ## Navigation and reading UI
 
-The header has three destinations: **All Paper**, **Paper Folders**, and **Community**. Folder detail and personal reading remain under Paper Folders. My Folders, Shared Folders and Starred are secondary routes within that destination. Older Explore, Starred and Topics URLs continue to resolve to the corresponding new views.
+The header has four destinations: **All Paper**, **Paper Folders**, **Community**, and **Presentations**. Folder detail and personal reading remain under Paper Folders. My Folders, Shared Folders and Starred are secondary routes within that destination. Older Explore, Starred and Topics URLs continue to resolve to the corresponding new views.
 
 All Paper uses the original reference's reading layout: a narrow facet sidebar and a continuous full-abstract column. Single-paper reading belongs to ordered folders; legacy single-view library bookmarks normalize to the continuous list. Conference, year and topic choices are OR-ed within each facet and AND-ed across facets. Repeated URL parameters carry these selections. The last library query and position are also kept as a browser-session preference for returning from paper details. Theme choice is a browser preference; it does not modify paper or community data. On smaller screens the filters use a keyboard-accessible modal.
 
@@ -34,6 +34,14 @@ Internal links carry a validated `from` route rather than guessing their origin 
 
 Folder details use compact rows with on-demand abstracts. `FolderContents.tsx` owns selection, an explicit order preview and one inline note editor. Arrow movement, drag/drop, selected-item movement and bulk sorting share the same preview; save submits a full permutation against its captured folder revision. Content actions are disabled during edits and requests. Failed saves preserve the draft with an explicit discard/reload action. Settings, collaborators, fork and deletion are grouped under Manage.
 
+## Weekly presentations and research threads
+
+`src/server/presentations.ts` and migrations `005_presentations.sql` / `006_archive_lifecycle.sql` store sharing records, slide metadata and versions, corpus-paper links, tags, research threads and progress updates. These shared records require a signed-in member; authors and administrators edit presentation/thread metadata with optimistic revisions. Any signed-in member can append a thread update, while only that update's author or an administrator can edit or delete it. Research threads are independent of the existing majority-vote paper Topics.
+
+The Presentations navigation adds an archive, Topic follow-up and Trash. Paper detail pages link back to previously presented talks. Presentation status is derived from its date in Asia/Shanghai: talks dated today or earlier count as presented, and standalone files do not count as talks. Soft deletion preserves associations and independently deleted children; normal lists and download endpoints exclude deleted records. Trash lists expose only records the viewer can manage.
+
+Slide attachments retain stable IDs across rename, replacement and moves. Every replacement writes a new immutable blob and version; restoring a version appends another version referencing the retained blob. Moving checks source and destination permissions and revisions in one transaction, while physical paths remain unchanged. Uploads recheck the session, parent, attachment and revision after I/O and remove the staged blob if the transaction fails. Slide files and historical versions are kept outside the web root and served through authenticated download endpoints. See [the workflow and storage contract](PRESENTATIONS.md).
+
 ## Papers and initialization
 
 Corpus files are canonical. Startup validates all records, then transactionally upserts paper content without modifying topics or user activity. Removed source records become unavailable; references and historical discussions remain intact.
@@ -42,7 +50,7 @@ The optional topic seed is exported from the previous application outside Git. I
 
 ## Identity and access
 
-Every business API requires a session. Public means visible to all signed-in members. Local accounts and OIDC identities map to stable internal users. Identity matching uses issuer plus subject, never email. External linking requires an existing authenticated session.
+Every business API requires a session. Public means visible to all signed-in members. Local accounts, LDAP directory identities and OIDC identities map to stable internal users. LDAP uses the configured directory source and the verified entry UUID. Identity matching uses issuer plus subject, never email. External linking requires an existing authenticated session.
 
 Registration defaults to invitation-only. `npm run init` creates a default `admin` with a random password printed once, records initialization, and requires a password change before business APIs become accessible. Repeating initialization never resets credentials. The Admin page searches members, edits display names/roles, disables/restores accounts and generates invitations. Role and enabled status are checked from the database on every request; disabling and role changes revoke sessions. Optimistic revisions prevent stale member edits; the last active administrator is protected. Admin access grants no private-folder bypass. The CLI provides local recovery and explicit role assignment. Deployments may explicitly enable open registration. Sessions store token hashes; browser cookies are HTTP-only. Mutations require the configured exact Origin and JSON. Non-loopback deployments require an HTTPS public origin. Forwarded identity headers are not trusted.
 

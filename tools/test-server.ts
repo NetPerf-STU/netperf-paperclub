@@ -7,6 +7,7 @@ mkdirSync(resolve("var/e2e"), { recursive: true });
 for (const suffix of ["", "-wal", "-shm"])
   rmSync(path + suffix, { force: true });
 process.env.DATABASE_PATH = path;
+process.env.UPLOADS_PATH = resolve("var/e2e/uploads");
 process.env.APP_ORIGIN = "http://127.0.0.1:4173";
 process.env.PORT = "4173";
 process.env.HOST = "127.0.0.1";

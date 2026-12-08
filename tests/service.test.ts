@@ -319,7 +319,7 @@ describe("authenticated service", () => {
     const oldCookie = cookies.get(owner.id)!;
     const changed = await call("/auth/password", owner, "POST", {
       currentPassword: pass,
-      password: "another long test passphrase",
+      password: "abcdefgh",
     });
     expect(changed.status).toBe(200);
     expect(
@@ -338,10 +338,117 @@ describe("authenticated service", () => {
       (
         await call("/auth/login", null, "POST", {
           username: "owner",
-          password: "another long test passphrase",
+          password: "abcdefgh",
         })
       ).status,
     ).toBe(200);
+  });
+  it("renames only the signed-in member, preserving ownership, sign-in and sessions", async () => {
+    const path = "/account/profile";
+    const renaming = { username: "  New_Handle  ", displayName: "新名字" };
+    const folderId = await folder();
+    expect((await call(path, null, "PATCH", renaming)).status).toBe(401);
+    expect(
+      (await call(path, owner, "PATCH", { ...renaming, id: reader.id })).status,
+    ).toBe(400);
+    expect(
+      (await call(path, owner, "PATCH", { username: "ADMIN" })).status,
+    ).toBe(400);
+    expect((await call(path, owner, "PATCH", { username: "a b" })).status).toBe(
+      400,
+    );
+    db.run("UPDATE users SET disabled=1 WHERE id=?", reader.id);
+    expect((await call(path, reader, "PATCH", renaming)).status).toBe(401);
+    expect(
+      (
+        await call(path, owner, "PATCH", {
+          username: "READER",
+          displayName: "No partial edit",
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call("/auth", owner)).data.user.displayName).toBe(
+      owner.displayName,
+    );
+    const response = await call(path, owner, "PATCH", renaming);
+    expect(response.status).toBe(200);
+    expect(response.data.user).toMatchObject({
+      id: owner.id,
+      username: "new_handle",
+      displayName: "新名字",
+      role: "member",
+    });
+    expect((await call("/auth", owner)).data.user).toEqual(response.data.user);
+    expect((await call(`/folders/${folderId}`, owner)).status).toBe(200);
+    expect(
+      (
+        await call("/auth/login", null, "POST", {
+          username: "owner",
+          password: pass,
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await call("/auth/login", null, "POST", {
+          username: "NEW_HANDLE",
+          password: pass,
+        })
+      ).data.user.id,
+    ).toBe(owner.id);
+  });
+  it("keeps the bootstrap admin handle fixed but allows display name changes", async () => {
+    const bootstrap = insertUser(db, "admin", "Administrator");
+    db.run(
+      "UPDATE users SET role='admin',require_password_change=1 WHERE id=?",
+      bootstrap.id,
+    );
+    cookies.set(
+      bootstrap.id,
+      sessionCookie(db, config, bootstrap.id).split(";")[0],
+    );
+    expect(
+      (
+        await call("/account/profile", bootstrap, "PATCH", {
+          displayName: "组会管理员",
+        })
+      ).status,
+    ).toBe(403);
+    db.run(
+      "UPDATE users SET require_password_change=0 WHERE id=?",
+      bootstrap.id,
+    );
+    expect(
+      (
+        await call("/account/profile", bootstrap, "PATCH", {
+          username: "new_admin",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call("/account/profile", bootstrap, "PATCH", {
+          displayName: "组会管理员",
+        })
+      ).data.user,
+    ).toMatchObject({ username: "admin", displayName: "组会管理员" });
+  });
+  it("registers an eight-character password without an invitation in open mode and rejects seven", async () => {
+    const input = { username: "boundary", displayName: "Boundary" };
+    expect(
+      (
+        await call("/auth/register", null, "POST", {
+          ...input,
+          password: "1234567",
+        })
+      ).status,
+    ).toBe(400);
+    const accepted = await call("/auth/register", null, "POST", {
+      ...input,
+      password: "12345678",
+    });
+    expect(accepted.status).toBe(201);
+    expect(accepted.data.user.role).toBe("member");
   });
   it("uses invitations only once and does not partially create rejected accounts", async () => {
     app = createApp(db, { ...config, registration: "invite" });

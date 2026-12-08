@@ -13,6 +13,7 @@ import {
 } from "./ui.tsx";
 import { Discussion, ProposalList, ProposeDialog } from "./Discussion.tsx";
 import { returnRoute, returnLabel, useReturnFocus } from "./navigation.ts";
+import { PaperPresentations } from "./sharing.tsx";
 interface SearchResult {
   papers: PaperView[];
   ids: string[];
@@ -323,6 +324,7 @@ export function PaperPage({
     <div className="paper-detail">
       <Back to={back} label={returnLabel(back)} />
       <PaperCard paper={paper} full onAdd={() => onAdd([paper.id])} />
+      <PaperPresentations paperId={id} />
       <Notice>{action.error}</Notice>
       <section className="paper-interactions">
         <label className="field compact">

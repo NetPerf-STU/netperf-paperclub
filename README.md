@@ -1,5 +1,7 @@
 # NetPerf Paperclub
 
+Weekly **Presentations** add a searchable archive, Paper/Technical types, tags, slide uploads and topic follow-up across meetings. Slides can be renamed, moved and replaced with recoverable version history; deleted sharing records can be restored. See the [presentation workflow](docs/PRESENTATIONS.md) and [deployment guide](docs/DEPLOYMENT.md).
+
 [中文](README.zh-CN.md)
 
 A self-hosted paper reading and discussion service by **NetPerf**. React + Node.js + SQLite, with 1,919 curated English NSDI/SIGCOMM papers included in this repository.
@@ -7,7 +9,7 @@ A self-hosted paper reading and discussion service by **NetPerf**. React + Node.
 - **All Paper** — search and filter the paper library.
 - **Paper Folders** — public/private folders, collaborators, notes, bulk additions, ordering, personal reading progress, forks and stars.
 - **Community** — comments, editable ratings and topic proposals decided by a strict majority of registered users.
-- **Accounts** — local login, optional OpenID Connect and an admin page for member access and invitations. The web interface is English-only.
+- **Accounts** — local login, LDAP, optional OpenID Connect and an admin page for member access and invitations. The web interface is English-only.
 
 ## Quick start
 

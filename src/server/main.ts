@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { Readable } from "node:stream";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { configFromEnv } from "./config.ts";
@@ -15,7 +16,7 @@ const security = {
   "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
   ...(config.secure ? { "Strict-Transport-Security": "max-age=31536000" } : {}),
 };
 const server = createServer(async (req, res) => {
@@ -23,20 +24,6 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", config.origin);
     let response: Response;
     if (url.pathname.startsWith("/api/")) {
-      const parts: Buffer[] = [];
-      let size = 0;
-      for await (const part of req) {
-        size += part.length;
-        if (size > 2 * 1024 * 1024) {
-          res.writeHead(413, {
-            "Content-Type": "application/json",
-            ...security,
-          });
-          res.end('{"error":"Request is too large."}');
-          return;
-        }
-        parts.push(part);
-      }
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers))
         if (value !== undefined)
@@ -47,8 +34,9 @@ const server = createServer(async (req, res) => {
           headers,
           body: ["GET", "HEAD"].includes(req.method || "GET")
             ? undefined
-            : Buffer.concat(parts),
-        }),
+            : Readable.toWeb(req, { strategy: { highWaterMark: 0 } }),
+          duplex: "half",
+        } as RequestInit & { duplex: "half" }),
         req.socket.remoteAddress || "unknown",
       );
     } else if (url.pathname === "/healthz")
@@ -94,12 +82,14 @@ const server = createServer(async (req, res) => {
       }
     }
     const headers: Record<string, string | string[]> = { ...security };
+    if (!req.complete) headers.Connection = "close";
     response.headers.forEach((value, key) => {
       if (key !== "set-cookie") headers[key] = value;
     });
     const cookies = response.headers.getSetCookie();
     if (cookies.length) headers["Set-Cookie"] = cookies;
     res.writeHead(response.status, headers);
+    if (!req.complete) res.once("finish", () => req.destroy());
     res.end(
       req.method === "HEAD"
         ? undefined
@@ -110,7 +100,9 @@ const server = createServer(async (req, res) => {
     res.end("Request failed.");
   }
 });
-server.requestTimeout = 15000;
+// Bounded uploads can take longer on a remote connection. Header and body size
+// limits still apply; the app authenticates slide requests before reading them.
+server.requestTimeout = 120000;
 server.headersTimeout = 10000;
 server.listen(
   Number(process.env.PORT || 3000),

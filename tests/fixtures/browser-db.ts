@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { rmSync } from "node:fs";
 import { Store } from "../../src/server/db.ts";
 import { hashPassword, insertUser } from "../../src/server/auth.ts";
 
@@ -8,11 +9,15 @@ export const browserPassword = "paperclub browser test passphrase";
 // Browser tests run serially against one server. Each test owns fresh mutable
 // state; only the immutable corpus and schema are shared between tests.
 export async function resetBrowserDatabase() {
+  rmSync(resolve("var/e2e/uploads"), { recursive: true, force: true });
   const password = await hashPassword(browserPassword);
   const db = new Store(browserDatabase);
   try {
     db.transaction(() => {
       for (const table of [
+        "research_updates",
+        "presentations",
+        "research_threads",
         "comments",
         "folders",
         "topic_proposals",

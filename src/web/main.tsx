@@ -1,3 +1,4 @@
+import type { SessionUser } from "../shared/types.ts";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, useResource, navigate } from "./api.ts";
@@ -6,6 +7,9 @@ import { PapersPage, PaperPage } from "./Papers.tsx";
 import { FoldersPage, FolderPage, ReadingPage } from "./Folders.tsx";
 import { AddToFolder } from "./FolderDialogs.tsx";
 import { CommunityPage } from "./Community.tsx";
+import { PresentationsPage, PresentationPage } from "./Presentations.tsx";
+import { ResearchThreadsPage, ResearchThreadPage } from "./ResearchThreads.tsx";
+import { SharingTrashPage } from "./SharingTrash.tsx";
 import { Loading, Notice } from "./ui.tsx";
 import { Brand } from "./Brand.tsx";
 import { activeSection } from "./navigation.ts";
@@ -61,12 +65,24 @@ function App() {
     return (
       <AuthScreen
         config={auth}
-        onLogin={(user) => {
-          setAuth({ ...auth, user, hasUsers: true });
+        onLogin={(user, hasLocalPassword) => {
+          setAuth({
+            ...auth,
+            user,
+            hasUsers: true,
+            hasLocalPassword,
+            ldapLinked: !hasLocalPassword,
+          });
+          setAuthVersion((v) => v + 1);
           navigate(user.mustChangePassword ? "account" : "papers");
         }}
       />
     );
+  function updateAccount(user?: SessionUser) {
+    if (user)
+      setAuth((old) => (old?.user?.id === user.id ? { ...old, user } : old));
+    else setAuthVersion((v) => v + 1);
+  }
   const path = route.split("?")[0];
   const [page, id, section] = path.split("/");
   const active = activeSection(route);
@@ -88,6 +104,7 @@ function App() {
           {[
             ["papers", "All Paper"],
             ["folders", "Paper Folders"],
+            ["presentations", "Presentations"],
             ["community", "Community"],
           ].map(([path, label]) => (
             <a
@@ -141,10 +158,7 @@ function App() {
       <main id="main-content" className="workspace" key={path} tabIndex={-1}>
         <Notice>{logoutError}</Notice>
         {auth.user.mustChangePassword ? (
-          <AccountPage
-            config={auth}
-            onUpdated={() => setAuthVersion((v) => v + 1)}
-          />
+          <AccountPage config={auth} onUpdated={updateAccount} />
         ) : page === "admin" ? (
           auth.user.role === "admin" ? (
             <AdminPage
@@ -160,6 +174,19 @@ function App() {
             onAdd={setAdd}
             showDiscussion={section === "discussion"}
           />
+        ) : page === "presentation" && id ? (
+          <PresentationPage id={id} />
+        ) : page === "research-thread" && id ? (
+          <ResearchThreadPage
+            id={id}
+            defaultPresenter={auth.user.displayName}
+          />
+        ) : page === "presentations" ? (
+          <PresentationsPage defaultPresenter={auth.user.displayName} />
+        ) : page === "research-threads" ? (
+          <ResearchThreadsPage />
+        ) : page === "sharing-trash" ? (
+          <SharingTrashPage />
         ) : page === "folder" && id ? (
           <FolderPage id={id} />
         ) : page === "read" && id ? (
@@ -173,10 +200,7 @@ function App() {
         ) : page === "starred" ? (
           <FoldersPage scope="starred" />
         ) : page === "account" ? (
-          <AccountPage
-            config={auth}
-            onUpdated={() => setAuthVersion((v) => v + 1)}
-          />
+          <AccountPage config={auth} onUpdated={updateAccount} />
         ) : page === "community" || page === "proposals" ? (
           <CommunityPage />
         ) : (
